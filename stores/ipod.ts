@@ -12,6 +12,7 @@
  */
 
 import { defineStore } from 'pinia';
+import * as THREE from 'three';
 import {
 	cloneLightingConfig,
 	DESIGNER_DARK_RIG,
@@ -26,7 +27,13 @@ import {
 	type IpodClassicPresetDefinition,
 } from '~/lib/presets';
 import type { CameraFocus } from '~/composables/useStudioCamera';
-import type { CameraMove, LoopStyle } from '~/lib/camera';
+import {
+	CAMERA_MOVES,
+	HERO_POSE,
+	cyclesForDuration,
+	type CameraMove,
+	type LoopStyle,
+} from '~/lib/camera';
 import type {
 	IpodHardwarePresetId,
 	IpodPresentationState,
@@ -415,9 +422,12 @@ export const useIpodStore = defineStore('ipod', {
 		},
 
 		/**
-		 * Begin a capture job. The actual encode (Task #8) reads the resolved spec
-		 * from the export settings; here we only flip state + surface a notice so the
-		 * dock/veil stay faithful to the original's choreography.
+		 * Begin a capture job — drives the real capture pipeline (lib/capture.ts).
+		 *
+		 * Flips job state (the veil mounts on `state !== 'idle'`), runs the matching
+		 * capture, downloads the asset, surfaces a notice, then returns to idle so the
+		 * UI stays interactive. Every path restores idle in `finally` so the veil can
+		 * never wedge. Clip recording is gated on WebCodecs support.
 		 */
 		async beginExport(state: ExportState) {
 			this.exportRuntime.state = state;
@@ -427,11 +437,88 @@ export const useIpodStore = defineStore('ipod', {
 					: state === 'glb'
 						? 'Exporting 3D model…'
 						: 'Capturing still…';
-			// Placeholder: capture pipeline lands in Task #8. Reset to idle so the UI
-			// stays interactive; the real encode would resolve then push a history record.
-			await new Promise((r) => setTimeout(r, 600));
-			this.exportRuntime.state = 'idle';
-			this.exportRuntime.notice = null;
+			try {
+				if (state === 'glb') {
+					const { exportGlb, downloadBlob } = await import('~/lib/capture');
+					const result = await exportGlb();
+					if (!result) {
+						this.exportRuntime.notice = 'Model not ready';
+						return;
+					}
+					downloadBlob(
+						new Blob([result.buffer], { type: 'model/gltf-binary' }),
+						`ipod-3d-${Date.now()}.glb`,
+					);
+					this.showNotice(`Saved 3D Model · ${result.stats.meshes} parts`);
+					return;
+				}
+
+				if (state === 'clip') {
+					const { isClipRecordingSupported, recordIpodClip, buildClipDirector, downloadBlob } =
+						await import('~/lib/capture');
+					const { getCaptureTargets } = await import('~/lib/capture-bus');
+					const move = CAMERA_MOVES.find((m) => m.id === this.export.previewMove) ?? CAMERA_MOVES[0];
+					if (!isClipRecordingSupported()) {
+						this.exportRuntime.notice = 'Clips need Chrome/Edge';
+						return;
+					}
+					const t = getCaptureTargets();
+					if (!t) {
+						this.exportRuntime.notice = 'Canvas not ready';
+						return;
+					}
+					const cam = t.camera instanceof THREE.PerspectiveCamera ? t.camera : null;
+					if (!cam) {
+						this.exportRuntime.notice = 'Canvas not ready';
+						return;
+					}
+					const prevAspect = cam.aspect;
+					const width = 1080;
+					const height = this.export.aspect === 'portrait' ? 1350 : this.export.aspect === 'square' ? 1080 : 1920;
+					const cycles = cyclesForDuration(this.export.previewMove, this.export.durationSec, this.export.speed, this.export.loopStyle);
+					const director = buildClipDirector(
+						cam,
+						this.export.previewMove,
+						HERO_POSE,
+						cycles,
+						this.export.speed,
+						this.export.loopStyle,
+						width / height,
+					);
+					const blob = await recordIpodClip({
+						width,
+						height,
+						durationMs: this.export.durationSec * 1000,
+						fps: 30,
+						renderFrame: (p) => director(p),
+					});
+					// Restore the live rig's projection before the next frame.
+					cam.aspect = prevAspect;
+					cam.updateProjectionMatrix();
+					if (!blob) {
+						this.exportRuntime.notice = 'Clip failed';
+						return;
+					}
+					downloadBlob(blob, `ipod-${move.id}-${Date.now()}.mp4`);
+					this.showNotice(`Saved clip · ${this.export.durationSec}s`);
+					return;
+				}
+
+				// PNG still (hero/front)
+				const { captureHighRes, downloadBlob } = await import('~/lib/capture');
+				const blob = await captureHighRes({ maxEdge: 2048 });
+				if (!blob) {
+					this.exportRuntime.notice = 'Capture failed';
+					return;
+				}
+				downloadBlob(blob, `ipod-${Date.now()}.png`);
+				this.showNotice('Saved still');
+			} catch (error) {
+				console.error('[export] capture failed', error);
+				this.exportRuntime.notice = error instanceof Error ? error.message : 'Capture failed';
+			} finally {
+				this.exportRuntime.state = 'idle';
+			}
 		},
 
 		pushExportRecord(record: Omit<ExportRecord, 'id' | 'createdAt'>) {

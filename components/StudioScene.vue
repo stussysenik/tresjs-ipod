@@ -22,6 +22,7 @@ import type { CameraFocus } from '~/composables/useStudioCamera';
 import IpodModel from './IpodModel.vue';
 import CameraRig from './CameraRig.vue';
 import DomOverlayBridge from './DomOverlayBridge.vue';
+import StudioCaptureBridge from './StudioCaptureBridge.vue';
 
 const store = useIpodStore();
 
@@ -50,6 +51,7 @@ const cameraRig = ref<InstanceType<typeof CameraRig> | null>(null);
     clear-color="#0e0f11"
     window-size
     :tone-mapping="NoToneMapping"
+    :preserve-drawing-buffer="true"
   >
     <!-- Custom orbit/dolly rig drives this camera -->
     <TresPerspectiveCamera :position="[4, 3, 14]" :fov="38" :near="0.1" :far="100" />
@@ -115,6 +117,8 @@ const cameraRig = ref<InstanceType<typeof CameraRig> | null>(null);
 
     <!-- Plumbing: carries the TresJS context out to the DOM overlays (screen/wheel). -->
     <DomOverlayBridge />
+    <!-- Plumbing: registers the live gl/scene/camera for the capture pipeline. -->
+    <StudioCaptureBridge />
 
     <!-- The device -->
     <IpodModel
