@@ -14,3 +14,4 @@ export * from './camera';
 export * from './lighting';
 export * from './owned-finish';
 export { ColorResolvePass } from './color-resolve';
+export * from './materials';
