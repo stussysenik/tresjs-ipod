@@ -107,6 +107,100 @@ export const PORT_RECESS_COLOR = '#0a0b0c';
 /** The hold switch's slider, the one bright part seated inside its slot. */
 export const PORT_SLIDER_COLOR = '#c9cdd1';
 
+// ─── High-level geometry builders ────────────────────────────────────────────────────
+// Pure functions that build the machined solids from dimensions. The Vue component
+// consumes these — geometry logic stays testable and out of the render layer.
+
+import type { Ipod3DDimensions } from './dimensions';
+
+/**
+ * Steel back shell: a thin rounded-rect slab, extruded with a generous bevel so
+ * the back/sides pillow over and the front cap stays flat. A large bevel here
+ * balloons the silhouette into a fat chrome band — the real chassis edge is a
+ * fraction of the body depth.
+ */
+export function buildBodyGeometry(dims: Ipod3DDimensions): THREE.ExtrudeGeometry {
+	const bevelT = Math.min(MECHANICAL.bodyFilletMax, dims.depth * MECHANICAL.bodyFilletDepthRatio);
+	const bevelS = MECHANICAL.bodyFillet;
+	const shape = new THREE.Shape();
+	drawRoundedRect(shape, 0, 0, dims.width, dims.height, dims.radius);
+	const geo = new THREE.ExtrudeGeometry(shape, {
+		depth: dims.depth - bevelT * 2,
+		bevelEnabled: true,
+		bevelThickness: bevelT,
+		bevelSize: bevelS,
+		// Smoother edge roll-over and rounder in-plane corners so the silhouette reads
+		// as a continuous radius, not a faceted polygon.
+		bevelSegments: 10,
+		curveSegments: 64,
+	});
+	geo.translate(0, 0, -(dims.depth / 2 - bevelT));
+	geo.computeVertexNormals();
+	return geo;
+}
+
+/**
+ * Aluminum front face: a flat machined panel inset by the parting seam, with the
+ * screen aperture and wheel bore cut clean through it. Hairline CHAMFER only — a
+ * fat bevel rounds the apertures into soft lips.
+ */
+export function buildFaceGeometry(dims: Ipod3DDimensions): THREE.ExtrudeGeometry {
+	const faceW = dims.width - dims.seam * 2;
+	const faceH = dims.height - dims.seam * 2;
+	const faceR = Math.max(dims.radius - dims.seam, 0.04);
+	const shape = new THREE.Shape();
+	drawRoundedRect(shape, 0, 0, faceW, faceH, faceR);
+
+	// Cut the screen pocket with a clearance fit (aperture opened a hairline larger
+	// than the LCD). The corner radius follows the aperture's true radius, grown by
+	// half the clearance so the fillet stays concentric with the opening.
+	const screenHole = new THREE.Path();
+	drawRoundedRect(
+		screenHole,
+		0,
+		dims.screenCenterY,
+		dims.screenW + MECHANICAL.screenApertureClearance,
+		dims.screenH + MECHANICAL.screenApertureClearance,
+		dims.screenRadius + MECHANICAL.screenApertureClearance / 2,
+	);
+	shape.holes.push(screenHole);
+
+	// Cut the wheel bore concentric to DATUM B, with its own clearance fit.
+	const wheelHole = new THREE.Path();
+	wheelHole.absarc(
+		0,
+		dims.wheelCenterY,
+		dims.wheelOuterR + MECHANICAL.wheelBoreClearance,
+		0,
+		Math.PI * 2,
+		false,
+	);
+	shape.holes.push(wheelHole);
+
+	const geo = new THREE.ExtrudeGeometry(shape, {
+		depth: MECHANICAL.facePlateDepth,
+		bevelEnabled: true,
+		bevelThickness: MECHANICAL.faceChamfer.thickness,
+		bevelSize: MECHANICAL.faceChamfer.size,
+		bevelSegments: 2,
+		curveSegments: 48,
+	});
+	geo.computeVertexNormals();
+	return geo;
+}
+
+/** One rounded plane shared by the LCD and the glass, cornered to the exact aperture radius. */
+export function buildScreenPlaneGeometry(dims: Ipod3DDimensions): THREE.ShapeGeometry {
+	return roundedPlaneGeometry(dims.screenW, dims.screenH, dims.screenRadius);
+}
+
+/** A stadium (capsule) outline — the machined slot profile of the hold switch and dock. */
+export function makeStadiumShape(length: number, width: number): THREE.Shape {
+	const s = new THREE.Shape();
+	drawRoundedRect(s, 0, 0, length, width, width / 2);
+	return s;
+}
+
 export interface ZLayers {
 	front: number;
 	frontFace: number;

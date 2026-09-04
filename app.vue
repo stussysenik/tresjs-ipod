@@ -1,21 +1,24 @@
 <script setup lang="ts">
-import { TresCanvas } from '@tresjs/core'
+/**
+ * App root — mounts the 3D studio viewport.
+ *
+ * The studio is the app for now; UI controls (view modes, colors, export) are
+ * layered here in later tasks.
+ */
+import StudioScene from '~/components/StudioScene.vue';
 </script>
 
 <template>
-  <TresCanvas
-    shadows
-    alpha
-    clear-color="#0e0f11"
-    window-size
-    :tone-mapping="0"
-  >
-    <TresPerspectiveCamera :position="[0, 0, 8]" />
-    <TresAmbientLight :intensity="0.5" />
-    <TresDirectionalLight :position="[3, 3, 3]" :intensity="1" />
-    <TresMesh>
-      <TresBoxGeometry :args="[1, 1, 1]" />
-      <TresMeshStandardMaterial color="orange" />
-    </TresMesh>
-  </TresCanvas>
+  <main class="studio">
+    <StudioScene />
+  </main>
 </template>
+
+<style scoped>
+.studio {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+</style>

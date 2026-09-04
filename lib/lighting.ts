@@ -16,30 +16,38 @@
  * separation rim, they never floodlight.
  */
 
-/** drei `<Environment preset>` values — kept as a literal union. */
+/**
+ * TresJS/cientos `<Environment preset>` values — kept as a literal union that
+ * matches cientos' `EnvironmentPresetsType` exactly so the rig configs can be
+ * passed straight through to the <Environment> prop with no cast.
+ */
 export type EnvironmentPreset =
-	| 'apartment'
-	| 'city'
-	| 'dawn'
-	| 'forest'
-	| 'lobby'
-	| 'night'
-	| 'park'
-	| 'studio'
 	| 'sunset'
-	| 'warehouse';
+	| 'studio'
+	| 'city'
+	| 'umbrellas'
+	| 'night'
+	| 'forest'
+	| 'snow'
+	| 'dawn'
+	| 'hangar'
+	| 'urban'
+	| 'modern'
+	| 'shangai';
 
 export const ENVIRONMENT_PRESETS: readonly EnvironmentPreset[] = [
-	'apartment',
-	'city',
-	'dawn',
-	'forest',
-	'lobby',
-	'night',
-	'park',
-	'studio',
 	'sunset',
-	'warehouse',
+	'studio',
+	'city',
+	'umbrellas',
+	'night',
+	'forest',
+	'snow',
+	'dawn',
+	'hangar',
+	'urban',
+	'modern',
+	'shangai',
 ] as const;
 
 /** A hard, shaping light (key / fill / rim). Position is a studio coordinate in device units. */
@@ -300,7 +308,7 @@ export const NATURAL_LIGHT_RIG: StudioLightingConfig = {
 	fill: { color: '#e2ecf8', intensity: 70, position: [10, 6, 8], angle: 0.6, penumbra: 1.0 },
 	rim: { color: '#eef4fc', intensity: 80, position: [0, 9, -7], angle: 0.5, penumbra: 1.0 },
 	env: {
-		preset: 'apartment',
+		preset: 'city',
 		intensity: 1.1,
 		blur: 0.55,
 		softboxes: [
