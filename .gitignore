@@ -1,0 +1,29 @@
+# Nuxt
+.nuxt
+.nuxt-dev
+.output
+.data
+dist
+
+# Node
+node_modules
+*.log
+.DS_Store
+
+# Local
+.env
+.env.*
+!.env.example
+
+# Editor
+.vscode/*
+!.vscode/extensions.json
+.idea
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Turbo
+.turbo

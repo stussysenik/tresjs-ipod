@@ -1,0 +1,39 @@
+:root {
+  --bg: #0e0f11;
+  --fg: #e8e8e6;
+  --panel: rgba(231, 231, 227, 0.95);
+  --panel-border: #d0d4da;
+  --accent: #2563eb;
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#__nuxt {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: -apple-system, 'SF Pro Text', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+#app {
+  height: 100%;
+  width: 100%;
+}
+
+canvas {
+  display: block;
+  touch-action: none;
+}
