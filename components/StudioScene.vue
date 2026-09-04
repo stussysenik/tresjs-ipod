@@ -23,6 +23,7 @@ import IpodModel from './IpodModel.vue';
 import CameraRig from './CameraRig.vue';
 import DomOverlayBridge from './DomOverlayBridge.vue';
 import StudioCaptureBridge from './StudioCaptureBridge.vue';
+import StudioDevTools from './StudioDevTools.vue';
 
 const store = useIpodStore();
 
@@ -119,6 +120,8 @@ const cameraRig = ref<InstanceType<typeof CameraRig> | null>(null);
     <DomOverlayBridge />
     <!-- Plumbing: registers the live gl/scene/camera for the capture pipeline. -->
     <StudioCaptureBridge />
+    <!-- Dev-only helpers (StatsGl + spatial grid); tree-shaken in prod. -->
+    <StudioDevTools />
 
     <!-- The device -->
     <IpodModel
