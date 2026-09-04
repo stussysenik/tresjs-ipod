@@ -292,6 +292,33 @@ export function deriveWheelColors(caseHex: string): WheelColors {
 export const DEFAULT_SHELL_COLOR = '#F2F2F2';
 export const DEFAULT_BACKDROP_COLOR = '#FFFFFF';
 
+// ─── Color-manifest constants ──────────────────────────────────────────────────
+// Ported from the original's color-manifest.ts — the canonical 6G finishes and
+// the curated one-tap favorites that ship with the app.
+
+/** Authentic iPod 6G Black case — warm undertone. */
+export const IPOD_6G_BLACK = '#1b1818';
+/** Authentic iPod 6G Silver case — cool neutral anodized aluminum. */
+export const IPOD_6G_SILVER = '#C8C9CB';
+
+export const DEFAULT_BACK_COLOR = '#cfd3d7';
+export const DEFAULT_BEZEL_COLOR = '#0a0a0a';
+
+export interface ManifestFavorite {
+	label: string;
+	value: string;
+}
+
+/** Curated one-tap case colors (the "Quick" strip in the color cockpit). */
+export const CASE_CURATED_FAVORITES: readonly ManifestFavorite[] = [
+	{ label: 'Bright White', value: '#FBFBF8' },
+	{ label: 'Pearl Gray', value: '#E4E4E6' },
+	{ label: 'Silver', value: '#D9DADC' },
+	{ label: 'Brushed Steel', value: '#C7C9CD' },
+	{ label: 'Gunmetal', value: '#535861' },
+	{ label: 'Black', value: '#1B1B1F' },
+] as const;
+
 /** Derive the matte screen surround (the black mask around the lit LCD). */
 export function deriveScreenSurround(skinHex: string): string {
 	const lum = relativeLuminance(skinHex);

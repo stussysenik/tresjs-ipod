@@ -25,6 +25,8 @@ import {
 	getIpodClassicPreset,
 	type IpodClassicPresetDefinition,
 } from '~/lib/presets';
+import type { CameraFocus } from '~/composables/useStudioCamera';
+import type { CameraMove, LoopStyle } from '~/lib/camera';
 import type {
 	IpodHardwarePresetId,
 	IpodPresentationState,
@@ -32,11 +34,45 @@ import type {
 } from '~/lib/types';
 import { INITIAL_SONG_METADATA } from '~/lib/types';
 
+/** Export dock spec — aspect ratio of the capture frame. */
+export type ExportAspect = 'story' | 'square' | 'portrait';
+/** Export dock spec — render quality tier (drives sample count / resolution). */
+export type ExportQuality = 'standard' | 'pro' | 'cinema';
+/** What the capture pipeline is currently doing (idle, or a job descriptor). */
+export type ExportState = 'idle' | 'png' | 'clip' | 'glb';
+
+/** One entry in the Recent Exports history list. Session-transient (recomputed per load). */
+export interface ExportRecord {
+	id: string;
+	title: string;
+	move: string;
+	aspect: ExportAspect;
+	duration: number;
+	createdAt: number;
+}
+
+/** On-device interaction model (drives the OS screen — wired in a later task). */
+export type IpodInteractionModel = 'direct' | 'ipod-os' | 'ipod-os-original';
+export type BatteryMode = 'manual' | 'solar';
+
+const THREE_clamp = (v: number, min: number, max: number) =>
+	Math.min(max, Math.max(min, v));
+
+/** Live camera pose readout + goal, in designer-facing units (degrees + world units). */
+export interface CameraPose {
+	azimuth: number;
+	elevation: number;
+	reach: number;
+}
+
 // ─── Persistence keys ────────────────────────────────────────────────────────────────
 const K_PRESENTATION = 'tresjs-ipod.presentation';
 const K_STUDIO = 'tresjs-ipod.studio';
 const K_METADATA = 'tresjs-ipod.metadata';
 const K_PLAYBACK = 'tresjs-ipod.playback';
+const K_INTERACTION = 'tresjs-ipod.interaction';
+const K_CAMERA = 'tresjs-ipod.camera';
+const K_EXPORT = 'tresjs-ipod.export';
 
 function loadJSON<T>(key: string, fallback: T): T {
 	if (import.meta.server) return fallback;
@@ -101,6 +137,50 @@ export const useIpodStore = defineStore('ipod', {
 			duration: INITIAL_SONG_METADATA.duration,
 			isPlaying: false,
 		}),
+		interaction: loadJSON<{
+			model: IpodInteractionModel;
+			batteryLevel: number;
+			batteryMode: BatteryMode;
+		}>(K_INTERACTION, {
+			model: 'direct',
+			batteryLevel: 0.8,
+			batteryMode: 'manual',
+		}),
+		// Goal/pose are session-transient (never persisted) — always start at the
+		// product framing. Discrete fields (focus/locked/origin) are merged in by
+		// hydrateCamera() from localStorage.
+		camera: {
+			focus: 'product' as CameraFocus,
+			locked: false,
+			showOrigin: false,
+			pose: { azimuth: 24, elevation: 10, reach: 14 },
+			goal: { azimuth: 24, elevation: 10, reach: 14 },
+		},
+		// Export dock settings (persisted). Preview transport + job state are
+		// session-transient and live in `exportRuntime` below.
+		export: loadJSON<{
+			aspect: ExportAspect;
+			quality: ExportQuality;
+			durationSec: number;
+			speed: number;
+			loopStyle: LoopStyle;
+			previewMove: CameraMove;
+		}>(K_EXPORT, {
+			aspect: 'square',
+			quality: 'standard',
+			durationSec: 8,
+			speed: 1,
+			loopStyle: 'loop',
+			previewMove: 'orbit',
+		}),
+		// Session-transient runtime (never persisted): live playhead, current job, notice.
+		exportRuntime: {
+			playing: false,
+			t: 0,
+			state: 'idle' as ExportState,
+			history: [] as ExportRecord[],
+			notice: null as string | null,
+		},
 	}),
 
 	getters: {
@@ -226,6 +306,151 @@ export const useIpodStore = defineStore('ipod', {
 			this.persistPlayback();
 		},
 
+		// ── Interaction / on-device state ─────────────────────────────────────────────
+		setInteractionModel(model: IpodInteractionModel) {
+			this.interaction.model = model;
+			this.persistInteraction();
+		},
+
+		setBatteryLevel(level: number) {
+			this.interaction.batteryLevel = Math.min(1, Math.max(0, level));
+			this.persistInteraction();
+		},
+
+		setBatteryMode(mode: BatteryMode) {
+			this.interaction.batteryMode = mode;
+			this.persistInteraction();
+		},
+
+		// ── Camera ────────────────────────────────────────────────────────────────────
+		/** Merge persisted discrete camera fields (focus/locked/origin) over the transient defaults. */
+		hydrateCamera() {
+			const saved = loadJSON<{
+				focus?: CameraFocus;
+				locked?: boolean;
+				showOrigin?: boolean;
+			}>(K_CAMERA, {});
+			if (saved.focus) this.camera.focus = saved.focus;
+			if (typeof saved.locked === 'boolean') this.camera.locked = saved.locked;
+			if (typeof saved.showOrigin === 'boolean') this.camera.showOrigin = saved.showOrigin;
+		},
+
+		setCameraFocus(focus: CameraFocus) {
+			this.camera.focus = focus;
+			this.persistCamera();
+		},
+
+		setCameraLocked(locked: boolean) {
+			this.camera.locked = locked;
+			this.persistCamera();
+		},
+
+		toggleCameraLocked() {
+			this.camera.locked = !this.camera.locked;
+			this.persistCamera();
+		},
+
+		toggleShowOrigin() {
+			this.camera.showOrigin = !this.camera.showOrigin;
+			this.persistCamera();
+		},
+
+		/** Nudge a camera axis (steppers). Delta in degrees for az/el, world units for reach. */
+		nudgeCamera(axis: keyof CameraPose, delta: number) {
+			this.camera.goal[axis] = this.camera.goal[axis] + delta;
+			this.camera.goal.reach = THREE_clamp(this.camera.goal.reach, 5.5, 22);
+		},
+
+		/**
+		 * Set the camera goal (drag/steppers/focus all write here). Session-transient:
+		 * the goal is live state that changes every frame, so it is NEVER persisted —
+		 * only focus/locked/origin survive a reload.
+		 */
+		setCameraGoal(pose: Partial<CameraPose>) {
+			this.camera.goal = { ...this.camera.goal, ...pose };
+		},
+
+		// ── Export dock ───────────────────────────────────────────────────────────────
+		setAspect(aspect: ExportAspect) {
+			this.export.aspect = aspect;
+			this.persistExport();
+		},
+
+		setQuality(quality: ExportQuality) {
+			this.export.quality = quality;
+			this.persistExport();
+		},
+
+		setDurationSec(durationSec: number) {
+			this.export.durationSec = Math.min(180, Math.max(2, durationSec));
+			this.persistExport();
+		},
+
+		setSpeed(speed: number) {
+			this.export.speed = speed;
+			this.persistExport();
+		},
+
+		setLoopStyle(loopStyle: LoopStyle) {
+			this.export.loopStyle = loopStyle;
+			this.persistExport();
+		},
+
+		setPreviewMove(previewMove: CameraMove) {
+			this.export.previewMove = previewMove;
+			this.persistExport();
+		},
+
+		// ── Export runtime (session-transient) ─────────────────────────────────────────
+		togglePreviewPlaying() {
+			this.exportRuntime.playing = !this.exportRuntime.playing;
+		},
+
+		setPreviewT(t: number) {
+			this.exportRuntime.t = Math.min(1, Math.max(0, t));
+		},
+
+		resetPlayhead() {
+			this.exportRuntime.t = 0;
+		},
+
+		/**
+		 * Begin a capture job. The actual encode (Task #8) reads the resolved spec
+		 * from the export settings; here we only flip state + surface a notice so the
+		 * dock/veil stay faithful to the original's choreography.
+		 */
+		async beginExport(state: ExportState) {
+			this.exportRuntime.state = state;
+			this.exportRuntime.notice =
+				state === 'clip'
+					? 'Rendering clip…'
+					: state === 'glb'
+						? 'Exporting 3D model…'
+						: 'Capturing still…';
+			// Placeholder: capture pipeline lands in Task #8. Reset to idle so the UI
+			// stays interactive; the real encode would resolve then push a history record.
+			await new Promise((r) => setTimeout(r, 600));
+			this.exportRuntime.state = 'idle';
+			this.exportRuntime.notice = null;
+		},
+
+		pushExportRecord(record: Omit<ExportRecord, 'id' | 'createdAt'>) {
+			this.exportRuntime.history.unshift({
+				...record,
+				id: `${Date.now()}`,
+				createdAt: Date.now(),
+			});
+			this.exportRuntime.history = this.exportRuntime.history.slice(0, 12);
+		},
+
+		showNotice(notice: string) {
+			this.exportRuntime.notice = notice;
+		},
+
+		clearNotice() {
+			this.exportRuntime.notice = null;
+		},
+
 		// ── Persistence ─────────────────────────────────────────────────────────────
 		persistPresentation() {
 			saveJSON(K_PRESENTATION, this.presentation);
@@ -238,6 +463,20 @@ export const useIpodStore = defineStore('ipod', {
 		},
 		persistPlayback() {
 			saveJSON(K_PLAYBACK, this.playback);
+		},
+		persistInteraction() {
+			saveJSON(K_INTERACTION, this.interaction);
+		},
+		/** Persist only the discrete camera fields — goal/pose are session-transient. */
+		persistCamera() {
+			saveJSON(K_CAMERA, {
+				focus: this.camera.focus,
+				locked: this.camera.locked,
+				showOrigin: this.camera.showOrigin,
+			});
+		},
+		persistExport() {
+			saveJSON(K_EXPORT, this.export);
 		},
 
 		/** Wipe all persisted state and reset to factory defaults. */
@@ -255,10 +494,24 @@ export const useIpodStore = defineStore('ipod', {
 				duration: INITIAL_SONG_METADATA.duration,
 				isPlaying: false,
 			};
+			this.interaction = {
+				model: 'direct',
+				batteryLevel: 0.8,
+				batteryMode: 'manual',
+			};
+			this.camera = {
+				focus: 'product',
+				locked: false,
+				showOrigin: false,
+				pose: { azimuth: 24, elevation: 10, reach: 14 },
+				goal: { azimuth: 24, elevation: 10, reach: 14 },
+			};
 			this.persistPresentation();
 			this.persistStudio();
 			this.persistMetadata();
 			this.persistPlayback();
+			this.persistInteraction();
+			this.persistCamera();
 		},
 	},
 });

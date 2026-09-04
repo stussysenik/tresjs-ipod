@@ -15,3 +15,5 @@ export * from './lighting';
 export * from './owned-finish';
 export { ColorResolvePass } from './color-resolve';
 export * from './materials';
+export * from './color-format';
+export * from './studio-themes';

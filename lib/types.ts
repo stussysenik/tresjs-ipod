@@ -57,8 +57,8 @@ export interface IpodPresentationState {
 	hardwarePreset: IpodHardwarePresetId;
 }
 
-export const DEFAULT_BACK_COLOR = '#cfd3d7';
-export const DEFAULT_BEZEL_COLOR = '#0a0a0a';
+import { DEFAULT_BACK_COLOR, DEFAULT_BEZEL_COLOR } from './color';
+export { DEFAULT_BACK_COLOR, DEFAULT_BEZEL_COLOR };
 
 export function createInitialPresentation(): IpodPresentationState {
 	return {
